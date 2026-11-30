@@ -40,6 +40,10 @@ var CYLINDER_EDGE2_VOLUME = 0.505804729089437;
 
 var DOMAIN_SHAPES = ['sphere', 'cylinder'];
 
+var IC_TYPE_SCATTER = 'Scatter';
+var IC_TYPE_UNIFORM = 'Distribute Uniformly per Voxel';
+var DISTRIBUTION_TYPES = [IC_TYPE_SCATTER, IC_TYPE_UNIFORM];
+
 function speciesTypesForShape(shape) {
   if (shape === 'cylinder') {
     // Default: match the legacy 3D Cylinder demo Edge1-created species.
@@ -229,7 +233,6 @@ function defaultReactionRate(state, templateId) {
 function syncShapeModeling(state) {
   var inline = state.arrangement === 'inline';
   var diffusion = inline ? 0.1 : diffusionForShape(state.shape);
-  ensureDefaultCompartment(state);
   ensureCylinderAnnihilation(state);
   var inlineTypes = inline
     ? listCompartments(state).map(function (compartment) {
@@ -254,9 +257,11 @@ function syncShapeModeling(state) {
     var compartment = state.compartments[species.compartmentId];
     if (!compartment) {
       compartment = firstCompartment(state);
-      species.compartmentId = compartment.id;
+      if (compartment) {
+        species.compartmentId = compartment.id;
+      }
     }
-    species.types = [compartment.typeID];
+    species.types = compartment ? [compartment.typeID] : [];
   });
   sortedRecords(state.reactions).forEach(function (reaction) {
     applyCylinderReactionModeling(state, reaction);
@@ -272,12 +277,12 @@ var INITIAL_COUNT_PRESETS = [
 ];
 
 var RADIUS_PRESETS = [
-  { value: 1, label: '1.0 — outer / full domain' },
-  { value: 0.8, label: '0.8 — large nested (~51% volume)' },
-  { value: 0.7, label: '0.7 — large nested (~34% volume)' },
-  { value: 0.5, label: '0.5 — half (~13% volume)' },
-  { value: 0.4, label: '0.4 — typical nucleus (~6% volume)' },
-  { value: 0.25, label: '0.25 — small nested (~2% volume)' }
+  { value: 1, label: '1' },
+  { value: 0.8, label: '0.8' },
+  { value: 0.7, label: '0.7' },
+  { value: 0.5, label: '0.5' },
+  { value: 0.4, label: '0.4' },
+  { value: 0.25, label: '0.25' }
 ];
 
 var END_SIM_PRESETS = [
@@ -336,11 +341,54 @@ function validateInitialCount(count) {
   return value;
 }
 
+function validateDistributionType(value) {
+  var type = String(value == null ? '' : value);
+  if (DISTRIBUTION_TYPES.indexOf(type) < 0) {
+    throw new Error(
+      'Distribution type must be Scatter or Distribute Uniformly per Voxel.'
+    );
+  }
+  return type;
+}
+
+function validateMoleculesPerParticle(value) {
+  value = Number(value);
+  if (!Number.isFinite(value) || value < 0 || Math.floor(value) !== value) {
+    throw new Error('Molecules per particle must be a non-negative whole number.');
+  }
+  if (value > 10000000) {
+    throw new Error('Molecules per particle must be at most 10000000.');
+  }
+  return value;
+}
+
+function isUniformDistribution(state) {
+  return state && state.distributionType === IC_TYPE_UNIFORM;
+}
+
+function distributionCountForSpecies(state, record) {
+  if (isUniformDistribution(state)) {
+    return validateMoleculesPerParticle(
+      state.moleculesPerParticle == null ? 0 : state.moleculesPerParticle
+    );
+  }
+  return record.initialCount || 0;
+}
+
+function speciesIncludedInInitialConditions(state, record) {
+  if (isUniformDistribution(state)) {
+    return distributionCountForSpecies(state, record) > 0;
+  }
+  return (record.initialCount || 0) > 0;
+}
+
 function createSpeciesRecord(state, name, options) {
   var config = options || {};
   var initialCount = config.initialCount == null ? 0 : validateInitialCount(config.initialCount);
-  ensureDefaultCompartment(state);
   var compartment = state.compartments[config.compartmentId] || firstCompartment(state);
+  if (!compartment) {
+    throw new Error('Add a shape before adding species.');
+  }
   var id = allocateId(state);
   var types = state.shape === 'cylinder'
     ? clone(speciesTypesForShape(state.shape))
@@ -424,6 +472,8 @@ function createEmptyState(density, shape) {
       timeStep: 1,
       timestepSize: domainShape === 'cylinder' ? 1 : 0.05
     },
+    distributionType: IC_TYPE_SCATTER,
+    moleculesPerParticle: 1,
     compartments: {},
     compartmentOrder: [],
     species: {},
@@ -433,13 +483,14 @@ function createEmptyState(density, shape) {
     template_version: 1,
     arrangement: 'nested'
   };
-  ensureDefaultCompartment(state);
   return state;
 }
 
 function firstCompartment(state) {
-  ensureDefaultCompartment(state);
-  return state.compartments[state.compartmentOrder[0]];
+  if (!state.compartments || !state.compartmentOrder || state.compartmentOrder.length === 0) {
+    return null;
+  }
+  return state.compartments[state.compartmentOrder[0]] || null;
 }
 
 function ensureDefaultCompartment(state) {
@@ -545,7 +596,12 @@ function validateCompartmentName(name) {
 }
 
 function listCompartments(state) {
-  ensureDefaultCompartment(state);
+  if (!state.compartments) {
+    state.compartments = {};
+  }
+  if (!state.compartmentOrder) {
+    state.compartmentOrder = [];
+  }
   return state.compartmentOrder.map(function (id) {
     return ensureCompartmentRadius(state, state.compartments[id]);
   }).filter(Boolean);
@@ -573,7 +629,9 @@ function suggestCompartmentName(state) {
   listCompartments(state).forEach(function (compartment) {
     taken[compartment.name] = true;
   });
-  var defaults = ['Nucleus', 'Cytoplasm', 'Membrane', 'Region'];
+  var defaults = listCompartments(state).length === 0
+    ? ['Domain', 'Nucleus', 'Cytoplasm', 'Membrane', 'Region']
+    : ['Nucleus', 'Cytoplasm', 'Membrane', 'Region'];
   var index;
   for (index = 0; index < defaults.length; index += 1) {
     if (!taken[defaults[index]]) {
@@ -588,11 +646,13 @@ function suggestCompartmentName(state) {
 }
 
 function suggestCompartmentRadius(state) {
-  ensureDefaultCompartment(state);
   if (state.arrangement === 'inline') {
     var existing = listCompartments(state);
     var radius = existing.length > 0 ? Number(existing[0].radius) : 0;
     return radius > 0 ? radius : defaultOuterRadius(state.density);
+  }
+  if (listCompartments(state).length === 0) {
+    return defaultOuterRadius(state.density);
   }
   return defaultNestedRadius(state);
 }
@@ -600,7 +660,12 @@ function suggestCompartmentRadius(state) {
 function addCompartment(state, options) {
   var config = options || {};
   var name = validateCompartmentName(config.name || suggestCompartmentName(state));
-  ensureDefaultCompartment(state);
+  if (!state.compartments) {
+    state.compartments = {};
+  }
+  if (!state.compartmentOrder) {
+    state.compartmentOrder = [];
+  }
   var duplicate = listCompartments(state).some(function (compartment) {
     return compartment.name === name;
   });
@@ -608,10 +673,11 @@ function addCompartment(state, options) {
     throw new Error('A shape named "' + name + '" already exists.');
   }
   var radius = config.radius == null
-    ? defaultNestedRadius(state)
+    ? suggestCompartmentRadius(state)
     : validateCompartmentRadius(config.radius);
+  var lattice = config.lattice === 'cylinder' ? 'cylinder' : 'sphere';
   var formula = config.formula == null || String(config.formula).trim() === ''
-    ? sphereFormula(radius)
+    ? defaultFormulaForLattice(lattice, radius)
     : normalizeFormula(config.formula);
   var id = allocateId(state);
   var compartment = {
@@ -620,7 +686,7 @@ function addCompartment(state, options) {
     typeID: nextCompartmentTypeID(state),
     radius: radius,
     formula: formula,
-    lattice: config.lattice === 'cylinder' ? 'cylinder' : 'sphere',
+    lattice: lattice,
     length: config.length == null ? 2 : validateCompartmentLength(config.length)
   };
   state.compartments[id] = compartment;
@@ -645,27 +711,29 @@ function updateCompartment(state, compartmentId, options) {
   }
   compartment.name = name;
   var previousRadius = Number(compartment.radius);
+  var previousLattice = compartment.lattice === 'cylinder' ? 'cylinder' : 'sphere';
   var previousDefaultFormula = Number.isFinite(previousRadius) && previousRadius > 0
-    ? sphereFormula(previousRadius)
+    ? defaultFormulaForLattice(previousLattice, previousRadius)
     : null;
   if (config.radius != null) {
     compartment.radius = validateCompartmentRadius(config.radius);
   } else {
     ensureCompartmentRadius(state, compartment);
   }
+  if (config.lattice != null) {
+    compartment.lattice = config.lattice === 'cylinder' ? 'cylinder' : 'sphere';
+  }
+  var nextLattice = compartment.lattice === 'cylinder' ? 'cylinder' : 'sphere';
   if (config.formula != null) {
     compartment.formula = normalizeFormula(config.formula);
   } else if (
     !compartment.formula ||
     (previousDefaultFormula && compartment.formula === previousDefaultFormula)
   ) {
-    // Keep formula in sync with radius until the user customizes it.
-    compartment.formula = sphereFormula(compartment.radius);
+    // Keep formula in sync with radius/lattice until the user customizes it.
+    compartment.formula = defaultFormulaForLattice(nextLattice, compartment.radius);
   } else {
     ensureCompartmentFormula(compartment);
-  }
-  if (config.lattice != null) {
-    compartment.lattice = config.lattice === 'cylinder' ? 'cylinder' : 'sphere';
   }
   if (config.length != null) {
     compartment.length = validateCompartmentLength(config.length);
@@ -704,9 +772,6 @@ function removeCompartment(state, compartmentId) {
   var compartment = state.compartments[id];
   if (!compartment) {
     throw new Error('Unknown shape id: ' + compartmentId);
-  }
-  if (state.compartmentOrder.length <= 1) {
-    throw new Error('The model must keep at least one shape.');
   }
   var assigned = speciesAssignedToCompartment(state, id);
   if (assigned.length > 0) {
@@ -768,6 +833,10 @@ function syncModelSettings(state) {
 function createEditorState(options) {
   var config = options || {};
   var state = createEmptyState(config.density || 'low', config.shape || 'sphere');
+  // Tests and seeded editors may pass speciesNames; those need a shape first.
+  if ((config.speciesNames || []).length > 0) {
+    ensureDefaultCompartment(state);
+  }
   (config.speciesNames || []).forEach(function (name) {
     createSpeciesRecord(state, name);
   });
@@ -969,6 +1038,17 @@ function sphereFormula(radius) {
   return '(x*x)+(y*y)+(z*z) < ' + encodedRadiusSquared(radius);
 }
 
+function cylinderFormula(radius) {
+  // Solid cylinder along X: radial bound in the YZ plane.
+  return '(y*y)+(z*z) < ' + encodedRadiusSquared(radius);
+}
+
+function defaultFormulaForLattice(lattice, radius) {
+  return lattice === 'cylinder'
+    ? cylinderFormula(radius)
+    : sphereFormula(radius);
+}
+
 function halfSphereFormula(radius) {
   return sphereFormula(radius) + ' and z > 0';
 }
@@ -1165,20 +1245,7 @@ function createInlineDomain(density, compartments) {
     })
   });
   if (placed.length === 0) {
-    placed = layoutInlineShapes({
-      density: density,
-      compartments: {
-        1: {
-          id: 1,
-          name: 'Domain',
-          typeID: DOMAIN_TYPE_ID,
-          radius: preset.radius,
-          formula: sphereFormula(preset.radius),
-          lattice: 'sphere'
-        }
-      },
-      compartmentOrder: [1]
-    });
+    throw new Error('Add a shape before building the domain.');
   }
 
   var types = [{
@@ -1273,27 +1340,23 @@ function createDomain(density, shape, compartments, arrangement) {
   }
 
   var preset = getDensityPreset(density);
-  var compartmentList = (compartments || []).length > 0
-    ? compartments.map(function (compartment) {
-      var radius = validateCompartmentRadius(
-        compartment.radius == null ? preset.radius : compartment.radius
-      );
-      return {
-        id: compartment.id,
-        name: compartment.name,
-        typeID: compartment.typeID,
-        radius: radius,
-        formula: compartment.formula && String(compartment.formula).trim()
-          ? String(compartment.formula).trim()
-          : sphereFormula(radius)
-      };
-    })
-    : [{
-      name: 'Domain',
-      typeID: DOMAIN_TYPE_ID,
-      radius: preset.radius,
-      formula: sphereFormula(preset.radius)
-    }];
+  if (!(compartments || []).length) {
+    throw new Error('Add a shape before building the domain.');
+  }
+  var compartmentList = compartments.map(function (compartment) {
+    var radius = validateCompartmentRadius(
+      compartment.radius == null ? preset.radius : compartment.radius
+    );
+    return {
+      id: compartment.id,
+      name: compartment.name,
+      typeID: compartment.typeID,
+      radius: radius,
+      formula: compartment.formula && String(compartment.formula).trim()
+        ? String(compartment.formula).trim()
+        : sphereFormula(radius)
+    };
+  });
 
   var types = [{
     c: 10,
@@ -1401,11 +1464,11 @@ function createDomain(density, shape, compartments, arrangement) {
   };
 }
 
-function expandInitialCondition(record) {
+function expandInitialCondition(state, record) {
   return {
-    icType: 'Scatter',
+    icType: isUniformDistribution(state) ? IC_TYPE_UNIFORM : IC_TYPE_SCATTER,
     annotation: '',
-    count: record.initialCount,
+    count: distributionCountForSpecies(state, record),
     types: clone(record.types),
     x: 0,
     y: 0,
@@ -1417,10 +1480,10 @@ function expandInitialCondition(record) {
 function buildInitialConditions(state) {
   return sortedRecords(state.species)
     .filter(function (species) {
-      return species.initialCount > 0;
+      return speciesIncludedInInitialConditions(state, species);
     })
     .map(function (record) {
-      var condition = expandInitialCondition(record);
+      var condition = expandInitialCondition(state, record);
       if (state.arrangement === 'inline') {
         var compartment = state.compartments[record.compartmentId];
         if (compartment) {
@@ -1429,6 +1492,19 @@ function buildInitialConditions(state) {
       }
       return condition;
     });
+}
+
+function setDistributionType(state, distributionType) {
+  state.distributionType = validateDistributionType(distributionType);
+  if (state.moleculesPerParticle == null) {
+    state.moleculesPerParticle = 1;
+  }
+  return state.distributionType;
+}
+
+function setMoleculesPerParticle(state, moleculesPerParticle) {
+  state.moleculesPerParticle = validateMoleculesPerParticle(moleculesPerParticle);
+  return state.moleculesPerParticle;
 }
 
 function expandSpecies(record) {
@@ -1548,11 +1624,13 @@ function positiveDomainTypeIDs(model) {
 
 function diffusionPreviewModel(state) {
   var placed = listSpecies(state).filter(function (species) {
-    return species.initialCount > 0;
+    return speciesIncludedInInitialConditions(state, species);
   });
   if (placed.length === 0) {
     throw new Error(
-      'Add a species, assign it to a shape, and set an initial particle count before running Diffusion.'
+      isUniformDistribution(state)
+        ? 'Add a species and set molecules per particle before running Diffusion.'
+        : 'Add a species, assign it to a shape, and set an initial particle count before running Diffusion.'
     );
   }
   var model = toSmdl(state);
@@ -1584,9 +1662,9 @@ function diffusionPreviewModel(state) {
       }
     });
     return {
-      icType: 'Scatter',
+      icType: isUniformDistribution(state) ? IC_TYPE_UNIFORM : IC_TYPE_SCATTER,
       annotation: '',
-      count: species.initialCount,
+      count: distributionCountForSpecies(state, species),
       types: [startType],
       x: 0,
       y: 0,
@@ -1680,6 +1758,8 @@ function fromSmdl(model) {
       timeStep: 1,
       timestepSize: 0.05
     }),
+    distributionType: IC_TYPE_SCATTER,
+    moleculesPerParticle: 1,
     compartments: {},
     compartmentOrder: [],
     species: {},
@@ -1788,7 +1868,7 @@ function fromSmdl(model) {
   });
 
   (model.initialConditions || []).forEach(function (item) {
-    if (item.icType !== 'Scatter' || !item.specie || !item.specie.name) {
+    if (!item || !item.specie || !item.specie.name) {
       return;
     }
     var speciesId = speciesIdByName[item.specie.name];
@@ -1797,6 +1877,14 @@ function fromSmdl(model) {
     }
     var count = Number(item.count);
     if (!Number.isFinite(count) || count < 0) {
+      return;
+    }
+    if (item.icType === IC_TYPE_UNIFORM) {
+      state.distributionType = IC_TYPE_UNIFORM;
+      state.moleculesPerParticle = validateMoleculesPerParticle(count);
+      return;
+    }
+    if (item.icType !== IC_TYPE_SCATTER) {
       return;
     }
     state.species[speciesId].initialCount = count;
@@ -2171,8 +2259,11 @@ function formatReaction(state, reaction) {
 
 module.exports = {
   DENSITY_PRESETS: clone(DENSITY_PRESETS),
+  DISTRIBUTION_TYPES: clone(DISTRIBUTION_TYPES),
   DOMAIN_SHAPES: clone(DOMAIN_SHAPES),
   END_SIM_PRESETS: clone(END_SIM_PRESETS),
+  IC_TYPE_SCATTER: IC_TYPE_SCATTER,
+  IC_TYPE_UNIFORM: IC_TYPE_UNIFORM,
   INITIAL_COUNT_PRESETS: clone(INITIAL_COUNT_PRESETS),
   RADIUS_PRESETS: clone(RADIUS_PRESETS),
   FORMULA_EXAMPLES: clone(FORMULA_EXAMPLES),
@@ -2189,6 +2280,7 @@ module.exports = {
   fromSmdl: fromSmdl,
   getDensityPreset: getDensityPreset,
   getReactionTemplate: getReactionTemplate,
+  isUniformDistribution: isUniformDistribution,
   listCompartments: listCompartments,
   listReactions: listReactions,
   listSpecies: listSpecies,
@@ -2198,7 +2290,9 @@ module.exports = {
   removeReaction: removeReaction,
   removeSpecies: removeSpecies,
   setDensity: setDensity,
+  setDistributionType: setDistributionType,
   setEndSim: setEndSim,
+  setMoleculesPerParticle: setMoleculesPerParticle,
   setShape: setShape,
   setArrangement: setArrangement,
   applyDomainExample: applyDomainExample,
@@ -2207,6 +2301,8 @@ module.exports = {
   suggestCompartmentName: suggestCompartmentName,
   suggestCompartmentRadius: suggestCompartmentRadius,
   sphereFormula: sphereFormula,
+  cylinderFormula: cylinderFormula,
+  defaultFormulaForLattice: defaultFormulaForLattice,
   halfSphereFormula: halfSphereFormula,
   hollowSphereFormula: hollowSphereFormula,
   shapeFormulaForExample: shapeFormulaForExample,

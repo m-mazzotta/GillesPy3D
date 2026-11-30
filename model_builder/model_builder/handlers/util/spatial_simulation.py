@@ -245,80 +245,94 @@ class SpatialSimulation(GillesPy3DJob):
         extents = numpy.ptp(coords, axis=0)
         return int(numpy.argmax(extents))
 
-    def __plot_species_spatial_profile(self, results, species_names, num_bins=40,
-                                       time_mode="initial"):
-        '''
-        Population summed into bins along X.
+    @classmethod
+    def __closest_time_index(cls, times, time_value):
+        if not times:
+            return 0
+        if time_value is None:
+            return int(numpy.argmin([
+                abs(float(time_entry) - (float(times[-1]) / 2.0))
+                for time_entry in times
+            ])) if len(times) > 1 else 0
+        target = float(time_value)
+        return int(numpy.argmin([
+            abs(float(time_entry) - target) for time_entry in times
+        ]))
 
-        time_mode:
-          - "initial": first frame (Time = 0)
-          - "mid": middle frame summarized across the run
+    @staticmethod
+    def __occupied_profile_bins(positions, num_bins=40):
+        '''
+        Build X bins, then drop empty gaps between lattice particles/slices.
+
+        Molecule totals are unchanged; only particle-free intervals are omitted
+        so the Along-X line does not artificially dip to zero between slices.
+        '''
+        hist_counts, edges = numpy.histogram(positions, bins=num_bins)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        occupied = hist_counts > 0
+        if not numpy.any(occupied):
+            occupied = numpy.ones(centers.shape[0], dtype=bool)
+        return edges, centers, occupied
+
+    def __spatial_profile_series(self, results, species_names, num_bins=40):
+        '''
+        Bin molecule counts along X for every output frame so the UI can pick t.
+
+        Empty bins (no domain particles) are omitted so lattice spacing between
+        E. coli-style slices does not appear as molecule-count zeros.
         '''
         concentration = self.s_model['defaultMode'] == "discrete-concentration"
         deterministic = self.s_model['defaultMode'] == "continuous"
         coords = self.__domain_coordinates(results)
+        empty = {
+            "times": [],
+            "bin_centers": [],
+            "axis_label": "X",
+            "y_label": "Molecules",
+            "series": []
+        }
         if coords is None or coords.size == 0:
-            return {
-                "data": [],
-                "layout": {
-                    "title": "Molecule Population Along x-axis",
-                    "autosize": True
-                },
-                "config": {"responsive": True, "displayModeBar": True}
-            }
+            return empty
 
-        axis = 0
-        positions = coords[:, axis]
-        axis_label = "X"
-        use_mid = time_mode == "mid"
+        positions = coords[:, 0]
+        times = []
+        series = []
+        bin_centers = []
+        edges = None
+        occupied = None
 
-        figure = go.Figure()
-        snapshot_time = None
         for name in species_names:
             species_data = numpy.asarray(results.get_species(
                 name, concentration=concentration, deterministic=deterministic
             ), dtype=float)
-            times = self.__timespan_to_list(
-                results.get_timespan(),
-                num_points=1 if species_data.ndim == 1 else species_data.shape[0]
-            )
             if species_data.ndim == 1:
-                frame = species_data
-                time_index = 0
-            elif use_mid and species_data.shape[0] > 1 and times:
-                # Closest output frame to half the run, for any end time length.
-                target = float(times[-1]) / 2.0
-                time_index = int(numpy.argmin([
-                    abs(float(time_value) - target) for time_value in times
-                ]))
-                frame = species_data[time_index]
+                frames = species_data.reshape(1, -1)
             else:
-                time_index = 0
-                frame = species_data[time_index] if species_data.ndim > 1 else species_data
+                frames = species_data
 
-            if snapshot_time is None:
-                if times and time_index < len(times):
-                    snapshot_time = self.__format_time_label(times[time_index])
-                else:
-                    snapshot_time = time_index
-
-            if frame.shape[0] != positions.shape[0]:
-                count = min(frame.shape[0], positions.shape[0])
-                frame = frame[:count]
-                pos = positions[:count]
-            else:
-                pos = positions
-
-            hist, edges = numpy.histogram(
-                pos, bins=num_bins, weights=frame
+            frame_times = self.__timespan_to_list(
+                results.get_timespan(),
+                num_points=frames.shape[0]
             )
-            centers = 0.5 * (edges[:-1] + edges[1:])
-            figure.add_trace(go.Scatter(
-                x=centers.tolist(),
-                y=hist.tolist(),
-                mode="lines",
-                name=name
-            ))
+            if not times:
+                times = [float(value) for value in frame_times]
+
+            frame_bins = []
+            for frame in frames:
+                if frame.shape[0] != positions.shape[0]:
+                    count = min(frame.shape[0], positions.shape[0])
+                    frame = frame[:count]
+                    pos = positions[:count]
+                else:
+                    pos = positions
+                if edges is None:
+                    edges, centers, occupied = self.__occupied_profile_bins(
+                        pos, num_bins=num_bins
+                    )
+                    bin_centers = centers[occupied].tolist()
+                hist, _ = numpy.histogram(pos, bins=edges, weights=frame)
+                frame_bins.append(hist[occupied].tolist())
+            series.append({"name": name, "frames": frame_bins})
 
         if concentration:
             y_label = "Concentration"
@@ -327,17 +341,47 @@ class SpatialSimulation(GillesPy3DJob):
         else:
             y_label = "Molecules"
 
-        if use_mid:
-            title = "Molecule Population Along x-axis (Summarized)"
-            if snapshot_time is not None:
-                title = f"{title} (t = {snapshot_time})"
-        else:
-            title = "Molecule Population Along x-axis at Time = 0"
+        return {
+            "times": times,
+            "bin_centers": bin_centers,
+            "axis_label": "X",
+            "y_label": y_label,
+            "series": series
+        }
 
+    def __plot_species_spatial_profile(self, results, species_names, num_bins=40,
+                                       time_value=None):
+        '''
+        Population summed into bins along X at the frame closest to time_value.
+        When time_value is omitted, use the middle of the run.
+        '''
+        profile = self.__spatial_profile_series(
+            results, species_names, num_bins=num_bins
+        )
+        times = profile.get("times") or []
+        time_index = self.__closest_time_index(times, time_value)
+        snapshot_time = (
+            self.__format_time_label(times[time_index]) if times else time_index
+        )
+
+        figure = go.Figure()
+        for entry in profile.get("series") or []:
+            frames = entry.get("frames") or []
+            if not frames:
+                continue
+            index = min(time_index, len(frames) - 1)
+            figure.add_trace(go.Scatter(
+                x=profile.get("bin_centers") or [],
+                y=frames[index],
+                mode="lines",
+                name=entry.get("name")
+            ))
+
+        title = f"Molecule Population Along x-axis at t = {snapshot_time}"
         figure.update_layout(
             title=title,
-            xaxis_title=f"Position ({axis_label})",
-            yaxis_title=y_label,
+            xaxis_title=f"Position ({profile.get('axis_label') or 'X'})",
+            yaxis_title=profile.get("y_label") or "Molecules",
             autosize=True,
             legend={
                 "orientation": "h",
@@ -420,16 +464,15 @@ class SpatialSimulation(GillesPy3DJob):
                     name: self.__plot_preview_target(results, name, kwargs)
                     for name in species
                 }
+                profile_series = self.__spatial_profile_series(results, species)
                 return {
                     "species": species,
                     "figures": figures,
                     "timeseries_figure": self.__plot_species_timeseries(results, species),
                     "spatial_profile_figure": self.__plot_species_spatial_profile(
-                        results, species, time_mode="initial"
+                        results, species
                     ),
-                    "spatial_profile_mid_figure": self.__plot_species_spatial_profile(
-                        results, species, time_mode="mid"
-                    ),
+                    "spatial_profile_series": profile_series,
                     "job_path": job_path
                 }
             species = [entry['name'] for entry in self.s_model['species']]
@@ -437,11 +480,11 @@ class SpatialSimulation(GillesPy3DJob):
             spatial_figure["timeseries_figure"] = self.__plot_species_timeseries(
                 results, species
             )
-            spatial_figure["spatial_profile_figure"] = self.__plot_species_spatial_profile(
-                results, species, time_mode="initial"
+            spatial_figure["spatial_profile_series"] = self.__spatial_profile_series(
+                results, species
             )
-            spatial_figure["spatial_profile_mid_figure"] = self.__plot_species_spatial_profile(
-                results, species, time_mode="mid"
+            spatial_figure["spatial_profile_figure"] = self.__plot_species_spatial_profile(
+                results, species
             )
             spatial_figure["job_path"] = job_path
             return spatial_figure

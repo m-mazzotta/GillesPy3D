@@ -32,6 +32,7 @@ class TestSpatialSimulationAllSpeciesPreview(unittest.TestCase):
     def test_all_species_returns_figures_map(self):
         sim = SpatialSimulation.__new__(SpatialSimulation)
         sim.target = "__all_species__"
+        sim.export_model_path = None
         sim.s_model = {
             "defaultMode": "discrete",
             "species": [{"name": "A"}, {"name": "B"}, {"name": "C"}]
@@ -104,25 +105,31 @@ class TestSpatialSimulationAllSpeciesPreview(unittest.TestCase):
         self.assertIn("data", profile)
         self.assertEqual(len(profile["data"]), 3)
         self.assertEqual(profile["data"][0]["name"], "A")
-        # First frame for A is [1, 2] at x=[-4, 4]; bins keep that left/right sum.
-        self.assertAlmostEqual(sum(profile["data"][0]["y"]), 3)
+        # Default snapshot is mid-run: A frame [3, 1] at x=[-4, 4].
+        self.assertAlmostEqual(sum(profile["data"][0]["y"]), 4)
         self.assertEqual(profile["data"][1]["name"], "B")
-        self.assertAlmostEqual(sum(profile["data"][1]["y"]), 1)
-        self.assertIn("Time = 0", profile["layout"]["title"]["text"])
+        self.assertAlmostEqual(sum(profile["data"][1]["y"]), 2)
+        self.assertIn("t =", profile["layout"]["title"]["text"])
         self.assertEqual(profile["layout"]["yaxis"]["title"]["text"], "Molecules")
 
-        mid_profile = payload["spatial_profile_mid_figure"]
-        self.assertIn("data", mid_profile)
-        self.assertEqual(len(mid_profile["data"]), 3)
-        # Mid frame for A is [3, 1] at x=[-4, 4].
-        self.assertAlmostEqual(sum(mid_profile["data"][0]["y"]), 4)
-        self.assertAlmostEqual(sum(mid_profile["data"][1]["y"]), 2)
-        self.assertIn("Summarized", mid_profile["layout"]["title"]["text"])
-        self.assertIn("t =", mid_profile["layout"]["title"]["text"])
+        series = payload["spatial_profile_series"]
+        self.assertEqual(series["times"], [0.0, 1.0, 2.0])
+        self.assertEqual(len(series["series"]), 3)
+        self.assertEqual(series["series"][0]["name"], "A")
+        self.assertEqual(len(series["series"][0]["frames"]), 3)
+        self.assertAlmostEqual(sum(series["series"][0]["frames"][0]), 3)
+        self.assertAlmostEqual(sum(series["series"][0]["frames"][1]), 4)
+        # Two lattice points far apart: empty mid-domain bins are omitted.
+        self.assertEqual(len(series["bin_centers"]), 2)
+        self.assertEqual(len(series["series"][0]["frames"][0]), 2)
+        self.assertTrue(all(
+            value > 0 for value in series["series"][0]["frames"][0]
+        ))
 
     def test_single_species_still_returns_one_figure(self):
         sim = SpatialSimulation.__new__(SpatialSimulation)
         sim.target = "A"
+        sim.export_model_path = None
         sim.s_model = {
             "defaultMode": "discrete",
             "species": [{"name": "A"}, {"name": "B"}]
@@ -151,10 +158,10 @@ class TestSpatialSimulationAllSpeciesPreview(unittest.TestCase):
         self.assertNotIn("figures", payload)
         self.assertIn("timeseries_figure", payload)
         self.assertIn("spatial_profile_figure", payload)
-        self.assertIn("spatial_profile_mid_figure", payload)
+        self.assertIn("spatial_profile_series", payload)
         self.assertEqual(len(payload["timeseries_figure"]["data"]), 2)
         self.assertEqual(len(payload["spatial_profile_figure"]["data"]), 2)
-        self.assertEqual(len(payload["spatial_profile_mid_figure"]["data"]), 2)
+        self.assertEqual(len(payload["spatial_profile_series"]["series"]), 2)
         results.plot_species.assert_called_once()
         self.assertEqual(results.plot_species.call_args.kwargs["species"], "A")
         self.assertIn("job_path", payload)

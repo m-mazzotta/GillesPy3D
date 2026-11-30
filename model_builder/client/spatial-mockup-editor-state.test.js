@@ -12,20 +12,44 @@ function speciesIdByName(state) {
 }
 
 function withDefaultSpecies(density) {
-  return editorState.createEditorState({
+  return createState({
     density: density || 'low',
     speciesNames: ['A', 'B', 'C', 'D']
   });
 }
 
+function ensureShape(state, options) {
+  if (editorState.listCompartments(state).length > 0) {
+    return editorState.listCompartments(state)[0];
+  }
+  return editorState.addCompartment(state, options || { name: 'Domain', radius: 1 });
+}
+
+function createState(options) {
+  var config = options || { density: 'low' };
+  var state = editorState.createEditorState(config);
+  if (!config.keepEmpty && editorState.listCompartments(state).length === 0) {
+    ensureShape(state);
+  }
+  return state;
+}
+
 function testEmptyModelDefaults() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low', keepEmpty: true });
 
   assert.deepStrictEqual(editorState.listSpeciesNames(state), []);
   assert.deepStrictEqual(editorState.listReactions(state), []);
+  assert.deepStrictEqual(editorState.listCompartments(state), []);
   assert.deepStrictEqual(state.parameters, {});
   assert.strictEqual(editorState.suggestSpeciesName(state), 'A');
+  assert.throws(function () {
+    editorState.toSmdl(state);
+  }, /Add a shape/);
+  assert.throws(function () {
+    editorState.addSpecies(state, { name: 'A' });
+  }, /Add a shape/);
 
+  ensureShape(state);
   var model = editorState.toSmdl(state);
   assert.strictEqual(model.is_spatial, true);
   assert.strictEqual(model.defaultMode, 'discrete');
@@ -43,7 +67,7 @@ function testEmptyModelDefaults() {
 }
 
 function testAddAndRemoveSpecies() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
 
   var first = editorState.addSpecies(state, { name: 'A' });
   assert.strictEqual(first.name, 'A');
@@ -77,7 +101,7 @@ function testAddAndRemoveSpecies() {
 }
 
 function testUpdateSpeciesAndInitialCount() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   var species = editorState.addSpecies(state, { name: 'A', initialCount: 10 });
 
   assert.strictEqual(species.initialCount, 10);
@@ -146,7 +170,7 @@ function testUpdateSpeciesAndInitialCount() {
 }
 
 function testCompartmentsAndSpeciesAssignment() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   assert.deepStrictEqual(editorState.listCompartments(state).map(function (item) {
     return item.name;
   }), ['Domain']);
@@ -233,7 +257,7 @@ function testCompartmentsAndSpeciesAssignment() {
 }
 
 function testNestedSphereDomain() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   editorState.updateCompartment(state, editorState.listCompartments(state)[0].id, {
     name: 'Cytoplasm',
     radius: 1
@@ -315,7 +339,7 @@ function testDensityPresets() {
 }
 
 function testCylinderDomain() {
-  var state = editorState.createEditorState({ density: 'medium', shape: 'cylinder' });
+  var state = createState({ density: 'medium', shape: 'cylinder' });
   assert.strictEqual(state.shape, 'cylinder');
 
   var model = editorState.toSmdl(state);
@@ -334,11 +358,11 @@ function testCylinderDomain() {
   assert.deepStrictEqual(model.domain.x_lim, [-1, 1]);
 
   var restored = editorState.fromSmdl(editorState.toSmdl(
-    editorState.createEditorState({ density: 'low', shape: 'cylinder' })
+    createState({ density: 'low', shape: 'cylinder' })
   ));
   assert.strictEqual(restored.shape, 'cylinder');
   assert.deepStrictEqual(editorState.toSmdl(restored), editorState.toSmdl(
-    editorState.createEditorState({ density: 'low', shape: 'cylinder' })
+    createState({ density: 'low', shape: 'cylinder' })
   ));
 
   assert.throws(function () {
@@ -347,7 +371,7 @@ function testCylinderDomain() {
 }
 
 function testCylinderShapeModeling() {
-  var state = editorState.createEditorState({ density: 'low', shape: 'cylinder' });
+  var state = createState({ density: 'low', shape: 'cylinder' });
   editorState.addSpecies(state, { name: 'A' });
   var terms = editorState.buildTemplateTerms(state, 'creation');
   editorState.addReaction(state, {
@@ -446,7 +470,7 @@ function testTemplateTerms() {
 
   assert.throws(function () {
     editorState.buildTemplateTerms(
-      editorState.createEditorState({ density: 'low' }),
+      createState({ density: 'low' }),
       'creation'
     );
   }, /at least one species/);
@@ -676,7 +700,7 @@ function testValidation() {
 }
 
 function testCustomShapeFormula() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   var domain = editorState.listCompartments(state)[0];
   assert.strictEqual(domain.formula, editorState.sphereFormula(1));
 
@@ -731,11 +755,21 @@ function testFormulaExamplesScaleWithRadius() {
   );
   assert.strictEqual(editorState.shapeFormulaForExample('solid', 0.7), editorState.sphereFormula(0.7));
   assert.strictEqual(editorState.matchShapeFormulaExample(editorState.halfSphereFormula(0.7), 0.7), 'half');
+  assert.strictEqual(editorState.cylinderFormula(1), '(y*y)+(z*z) < 1');
+  assert.strictEqual(editorState.cylinderFormula(0.5), '(y*y)+(z*z) < 0.25');
+  assert.strictEqual(
+    editorState.defaultFormulaForLattice('cylinder', 1),
+    editorState.cylinderFormula(1)
+  );
+  assert.strictEqual(
+    editorState.defaultFormulaForLattice('sphere', 1),
+    editorState.sphereFormula(1)
+  );
   assert.strictEqual(editorState.matchShapeFormulaExample('z > 0', 0.7), 'custom');
 }
 
 function testInlineEcoliLayout() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   editorState.setArrangement(state, 'inline');
   var left = editorState.listCompartments(state)[0];
   editorState.updateCompartment(state, left.id, {
@@ -789,12 +823,12 @@ function testInlineEcoliLayout() {
 }
 
 function testDiffusionPreviewUsesAssignedSpecies() {
-  var empty = editorState.createEditorState({ density: 'low' });
+  var empty = createState({ density: 'low' });
   assert.throws(function () {
     editorState.diffusionPreviewModel(empty);
   }, /initial particle count/);
 
-  var single = editorState.createEditorState({ density: 'low' });
+  var single = createState({ density: 'low' });
   editorState.addSpecies(single, { name: 'A', initialCount: 20 });
   var singleModel = editorState.diffusionPreviewModel(single);
   assert.strictEqual(singleModel.species.length, 1);
@@ -807,7 +841,7 @@ function testDiffusionPreviewUsesAssignedSpecies() {
   assert.strictEqual(singleModel.initialConditions[0].count, 20);
   assert.deepStrictEqual(singleModel.initialConditions[0].types, [1]);
 
-  var nested = editorState.createEditorState({ density: 'low' });
+  var nested = createState({ density: 'low' });
   editorState.applyDomainExample(nested, 'nested-cell');
   var nucleus = editorState.listCompartments(nested)[1];
   editorState.addSpecies(nested, {
@@ -820,7 +854,7 @@ function testDiffusionPreviewUsesAssignedSpecies() {
   assert.deepStrictEqual(nestedModel.initialConditions[0].types, [nucleus.typeID]);
   assert.strictEqual(nestedModel.initialConditions[0].count, 10);
 
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   editorState.applyDomainExample(state, 'ecoli-cell');
   var caps = editorState.listCompartments(state);
   editorState.addSpecies(state, {
@@ -846,8 +880,50 @@ function testDiffusionPreviewUsesAssignedSpecies() {
   assert.deepStrictEqual(editorState.listSpeciesNames(state), ['A', 'B']);
 }
 
+function testDistributionSettings() {
+  var state = createState({ density: 'low' });
+  assert.strictEqual(state.distributionType, editorState.IC_TYPE_SCATTER);
+  assert.strictEqual(state.moleculesPerParticle, 1);
+
+  editorState.addSpecies(state, { name: 'A', initialCount: 10 });
+  editorState.addSpecies(state, { name: 'B', initialCount: 0 });
+  var scatterModel = editorState.toSmdl(state);
+  assert.strictEqual(scatterModel.initialConditions.length, 1);
+  assert.strictEqual(scatterModel.initialConditions[0].icType, 'Scatter');
+  assert.strictEqual(scatterModel.initialConditions[0].count, 10);
+
+  editorState.setDistributionType(state, editorState.IC_TYPE_UNIFORM);
+  editorState.setMoleculesPerParticle(state, 10);
+  var uniformModel = editorState.toSmdl(state);
+  assert.strictEqual(uniformModel.initialConditions.length, 2);
+  assert.strictEqual(
+    uniformModel.initialConditions[0].icType,
+    'Distribute Uniformly per Voxel'
+  );
+  assert.strictEqual(uniformModel.initialConditions[0].count, 10);
+  assert.strictEqual(uniformModel.initialConditions[1].count, 10);
+
+  var restored = editorState.fromSmdl(uniformModel);
+  assert.strictEqual(restored.distributionType, editorState.IC_TYPE_UNIFORM);
+  assert.strictEqual(restored.moleculesPerParticle, 10);
+
+  var diffusion = editorState.diffusionPreviewModel(state);
+  assert.strictEqual(
+    diffusion.initialConditions[0].icType,
+    'Distribute Uniformly per Voxel'
+  );
+  assert.strictEqual(diffusion.initialConditions[0].count, 10);
+
+  assert.throws(function () {
+    editorState.setDistributionType(state, 'Random');
+  }, /Scatter or Distribute Uniformly/);
+  assert.throws(function () {
+    editorState.setMoleculesPerParticle(state, -1);
+  }, /Molecules per particle/);
+}
+
 function testDomainExamples() {
-  var state = editorState.createEditorState({ density: 'low' });
+  var state = createState({ density: 'low' });
   editorState.addSpecies(state, { name: 'A', initialCount: 10 });
   editorState.applyDomainExample(state, 'nested-cell');
   var nested = editorState.listCompartments(state);
@@ -890,6 +966,7 @@ function run() {
   testFormulaExamplesScaleWithRadius();
   testInlineEcoliLayout();
   testDiffusionPreviewUsesAssignedSpecies();
+  testDistributionSettings();
   testDomainExamples();
   testDensityPresets();
   testCylinderDomain();

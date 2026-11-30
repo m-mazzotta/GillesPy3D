@@ -197,7 +197,7 @@ style.textContent =
     'box-sizing:border-box;' +
   '}' +
 
-  '#sm-spatial-profile-plot,#sm-spatial-profile-mid-plot{' +
+  '#sm-spatial-profile-plot{' +
     'margin-top:8px;' +
     'width:100%;' +
     'min-height:min(80vh, 920px);' +
@@ -414,12 +414,28 @@ style.textContent =
   '}' +
 
   '.sm-species-row{' +
+    'display:flex;' +
+    'align-items:center;' +
+    'flex-wrap:wrap;' +
+    'gap:10px 18px;' +
     'margin:12px 0 14px 0;' +
     'font-size:14px;' +
   '}' +
 
+  '.sm-species-control,' +
+  '.sm-profile-time-control{' +
+    'display:inline-flex;' +
+    'align-items:center;' +
+    'flex-wrap:wrap;' +
+    'gap:6px;' +
+  '}' +
+
   '#sm-species{' +
-    'margin-left:6px;' +
+    'padding:4px 8px;' +
+  '}' +
+
+  '#sm-profile-time{' +
+    'width:7rem;' +
     'padding:4px 8px;' +
   '}';
 
@@ -458,12 +474,13 @@ style.textContent =
 
         '<div class="sm-subsection" id="sm-shapes-panel">' +
           '<strong>Domain Shape</strong>' +
-          '<div class="sm-custom-field" style="margin-top:8px">' +
-            '<label for="sm-domain-example">Domain Examples</label>' +
-            '<select id="sm-domain-example">' +
-              '<option value="">Custom</option>' +
-            '</select>' +
-          '</div>' +
+          // Domain Examples shortcut dropdown (kept for later, hidden for now):
+          // '<div class="sm-custom-field" style="margin-top:8px">' +
+          //   '<label for="sm-domain-example">Domain Examples</label>' +
+          //   '<select id="sm-domain-example">' +
+          //     '<option value="">Custom</option>' +
+          //   '</select>' +
+          // '</div>' +
           '<div class="sm-custom-field" style="margin-top:8px">' +
             '<label for="sm-arrangement">Arrangement</label>' +
             '<select id="sm-arrangement">' +
@@ -472,8 +489,8 @@ style.textContent =
             '</select>' +
           '</div>' +
           '<p class="sm-hint" id="sm-lattice-status">' +
-            'Name concentric spherical regions (for example Cytoplasm outside and Nucleus inside). ' +
-            'The largest radius is filled as the outer domain; smaller radii re-tag nested regions. ' +
+            'Use Add Shape to create domain regions. ' +
+            'For nested spheres, the largest radius is the outer domain and smaller radii re-tag nested regions. ' +
             'Choose Sphere or Cylinder when you add a shape.' +
           '</p>' +
           '<div id="sm-shape-list"></div>' +
@@ -492,29 +509,32 @@ style.textContent =
             '<div class="sm-custom-grid" style="margin-top:12px">' +
               '<div class="sm-custom-field">' +
                 '<label for="sm-shape-name">Name</label>' +
-                '<input id="sm-shape-name" type="text" placeholder="Nucleus" required />' +
+                '<input id="sm-shape-name" type="text" placeholder="Domain" required />' +
               '</div>' +
-              '<div class="sm-custom-field">' +
+              '<div class="sm-custom-field" id="sm-shape-radius-wrap">' +
                 '<label for="sm-shape-radius">Radius</label>' +
-                '<select id="sm-shape-radius"></select>' +
+                '<input id="sm-shape-radius" type="number" min="0.000001" step="any" value="1" required />' +
+                '<p class="sm-hint" style="margin-top:6px">' +
+                  'Examples: 1, 0.8, 0.7, 0.5, 0.4, 0.25' +
+                '</p>' +
               '</div>' +
-            '</div>' +
-            '<div class="sm-custom-field" id="sm-shape-length-wrap" style="margin-top:12px;display:none">' +
-              '<label for="sm-shape-length">Length</label>' +
-              '<select id="sm-shape-length">' +
-                '<option value="1">1</option>' +
-                '<option value="2" selected>2</option>' +
-                '<option value="4">4</option>' +
-              '</select>' +
+              '<div class="sm-custom-field" id="sm-shape-length-wrap" style="display:none">' +
+                '<label for="sm-shape-length">Length</label>' +
+                '<input id="sm-shape-length" type="number" min="0.000001" step="any" value="2" />' +
+                '<p class="sm-hint" style="margin-top:6px">' +
+                  'Examples: 1, 2, 4' +
+                '</p>' +
+              '</div>' +
             '</div>' +
             '<div class="sm-custom-field" id="sm-shape-formula-wrap" style="margin-top:12px">' +
-              '<label for="sm-shape-formula-example">Formula</label>' +
-              '<select id="sm-shape-formula-example"></select>' +
+              '<label for="sm-shape-formula">Formula</label>' +
+              // Formula example dropdown (kept for later, hidden for now):
+              // '<select id="sm-shape-formula-example"></select>' +
               '<textarea id="sm-shape-formula" rows="3" style="margin-top:8px" ' +
                 'placeholder="(x*x)+(y*y)+(z*z) &lt; 1" ' +
                 'spellcheck="false" required></textarea>' +
-              '<p class="sm-hint" style="margin-top:6px">' +
-                'Examples are written for radius 1 and rewritten for the selected radius.' +
+              '<p class="sm-hint" style="margin-top:6px" id="sm-shape-formula-hint">' +
+                'Defaults to a solid sphere for the selected radius. You can edit the formula.' +
               '</p>' +
             '</div>' +
             '<p id="sm-shape-error"></p>' +
@@ -621,6 +641,23 @@ style.textContent =
             '</div>' +
           '</form>' +
         '</div>' +
+
+        '<div class="sm-subsection" id="sm-distribution-panel">' +
+          '<strong>Distribution Settings</strong>' +
+          '<p class="sm-hint">' +
+            'Scatter places a fixed total of molecules randomly across the assigned shape. ' +
+            'Distribute Uniformly puts the same number of molecules on every particle (voxel) ' +
+            'in the assigned shape.' +
+          '</p>' +
+          '<div class="sm-custom-field">' +
+            '<label for="sm-distribution-type">Distribution</label>' +
+            '<select id="sm-distribution-type"></select>' +
+          '</div>' +
+          '<div id="sm-molecules-per-particle-wrap" class="sm-custom-field" style="margin-top:12px;display:none">' +
+            '<label for="sm-molecules-per-particle">Molecules per particle</label>' +
+            '<input id="sm-molecules-per-particle" type="number" min="0" step="1" value="1" />' +
+          '</div>' +
+        '</div>' +
       '</div>' +
 
       '<div class="sm-panel sm-panel-plot">' +
@@ -649,8 +686,16 @@ style.textContent =
 
       '<div class="sm-panel sm-panel-plot">' +
         '<div id="sm-species-wrap" class="sm-species-row">' +
-        '<label for="sm-species"><strong>Simulation Type</strong></label> ' +
-          '<select id="sm-species"></select>' +
+          '<div class="sm-species-control">' +
+            '<label for="sm-species"><strong>Simulation Type</strong></label>' +
+            '<select id="sm-species"></select>' +
+          '</div>' +
+          '<div class="sm-profile-time-control">' +
+            '<label for="sm-profile-time">' +
+              '<strong>Molecule Population Along x-axis at t =</strong>' +
+            '</label>' +
+            '<input id="sm-profile-time" type="number" min="0" step="any" value="10" />' +
+          '</div>' +
         '</div>' +
         '<div id="sm-plot-heading-row" class="sm-plot-heading-row">' +
           '<h2 id="sm-plot-heading" class="sm-plot-heading">Reaction Simulation</h2>' +
@@ -659,10 +704,8 @@ style.textContent =
         '<div id="sm-plot"></div>' +
         '<h2 id="sm-timeseries-heading" class="sm-plot-heading">Species Over Time</h2>' +
         '<div id="sm-timeseries-plot"></div>' +
-        '<h2 id="sm-spatial-profile-heading" class="sm-plot-heading">Molecule Population Along x-axis at Time = 0</h2>' +
+        '<h2 id="sm-spatial-profile-heading" class="sm-plot-heading">Molecule Population Along x-axis</h2>' +
         '<div id="sm-spatial-profile-plot"></div>' +
-        '<h2 id="sm-spatial-profile-mid-heading" class="sm-plot-heading">Molecule Population Along x-axis (Summarized)</h2>' +
-        '<div id="sm-spatial-profile-mid-plot"></div>' +
         '<pre id="sm-result"></pre>' +
       '</div>';
 
@@ -693,9 +736,10 @@ style.textContent =
     var timeseriesHeadingEl = document.getElementById('sm-timeseries-heading');
     var spatialProfilePlotEl = document.getElementById('sm-spatial-profile-plot');
     var spatialProfileHeadingEl = document.getElementById('sm-spatial-profile-heading');
-    var spatialProfileMidPlotEl = document.getElementById('sm-spatial-profile-mid-plot');
-    var spatialProfileMidHeadingEl = document.getElementById('sm-spatial-profile-mid-heading');
+    var profileTimeEl = document.getElementById('sm-profile-time');
     var resultEl = document.getElementById('sm-result');
+    var cachedSpatialProfileSeries = null;
+    var showSpatialProfileForRun = false;
     var addReactionBtn = document.getElementById('sm-add-reaction');
     var reactionTypeEl = document.getElementById('sm-reaction-type');
     var reactionListEl = document.getElementById('sm-reaction-list');
@@ -709,6 +753,15 @@ style.textContent =
     var cancelReactionEl = document.getElementById('sm-cancel-reaction');
     var reactionSubmitBtn = document.getElementById('sm-reaction-submit');
     var reactionTypeWrapEl = document.getElementById('sm-reaction-type-wrap');
+    var distributionTypeEl = document.getElementById('sm-distribution-type');
+    var moleculesPerParticleWrapEl = document.getElementById('sm-molecules-per-particle-wrap');
+    var moleculesPerParticleEl = document.getElementById('sm-molecules-per-particle');
+    var speciesInitialCountFieldEl = document.querySelector(
+      'label[for="sm-species-initial-count"]'
+    );
+    if (speciesInitialCountFieldEl) {
+      speciesInitialCountFieldEl = speciesInitialCountFieldEl.parentElement;
+    }
     var addSpeciesBtn = document.getElementById('sm-add-species');
     var speciesListEl = document.getElementById('sm-species-list');
     var speciesFormEl = document.getElementById('sm-species-form');
@@ -721,6 +774,7 @@ style.textContent =
     var speciesSubmitBtn = document.getElementById('sm-species-submit');
     var speciesEl = document.getElementById('sm-species');
     var shapeListEl = document.getElementById('sm-shape-list');
+    // Domain Examples UI is currently hidden.
     var domainExampleEl = document.getElementById('sm-domain-example');
     var arrangementEl = document.getElementById('sm-arrangement');
     var shapeLatticeEl = document.getElementById('sm-shape-lattice');
@@ -729,12 +783,15 @@ style.textContent =
     var shapeFormEl = document.getElementById('sm-shape-form');
     var shapeFormTitleEl = document.getElementById('sm-shape-form-title');
     var shapeNameEl = document.getElementById('sm-shape-name');
+    var shapeRadiusWrapEl = document.getElementById('sm-shape-radius-wrap');
     var shapeRadiusEl = document.getElementById('sm-shape-radius');
     var shapeLengthWrapEl = document.getElementById('sm-shape-length-wrap');
     var shapeLengthEl = document.getElementById('sm-shape-length');
     var shapeFormulaWrapEl = document.getElementById('sm-shape-formula-wrap');
+    // Formula example dropdown is currently hidden.
     var shapeFormulaExampleEl = document.getElementById('sm-shape-formula-example');
     var shapeFormulaEl = document.getElementById('sm-shape-formula');
+    var shapeFormulaHintEl = document.getElementById('sm-shape-formula-hint');
     var shapeErrorEl = document.getElementById('sm-shape-error');
     var cancelShapeEl = document.getElementById('sm-cancel-shape');
     var shapeSubmitBtn = document.getElementById('sm-shape-submit');
@@ -755,30 +812,36 @@ style.textContent =
 
     endSimEl.value = String(editorStateApi.defaultEndSim('sphere'));
 
-    function renderShapeRadiusOptions(selectedValue) {
-      shapeRadiusEl.innerHTML = '';
+    function setShapeRadiusValue(selectedValue) {
       var selected = Number(selectedValue);
-      var hasSelected = false;
-      editorStateApi.RADIUS_PRESETS.forEach(function (preset) {
-        var option = document.createElement('option');
-        option.value = String(preset.value);
-        option.textContent = preset.label;
-        option.selected = preset.value === selected;
-        if (option.selected) {
-          hasSelected = true;
-        }
-        shapeRadiusEl.appendChild(option);
-      });
-      if (Number.isFinite(selected) && !hasSelected) {
-        var custom = document.createElement('option');
-        custom.value = String(selected);
-        custom.textContent = selected + ' (current)';
-        custom.selected = true;
-        shapeRadiusEl.appendChild(custom);
+      if (!Number.isFinite(selected) || selected <= 0) {
+        selected = editorStateApi.suggestCompartmentRadius(editorState);
       }
+      shapeRadiusEl.value = String(selected);
     }
 
+    function selectedShapeLattice() {
+      return shapeLatticeEl.value === 'cylinder' ? 'cylinder' : 'sphere';
+    }
+
+    function defaultFormulaForSelectedLattice(radius) {
+      return editorStateApi.defaultFormulaForLattice(selectedShapeLattice(), radius);
+    }
+
+    function syncFormulaHint() {
+      if (!shapeFormulaHintEl) {
+        return;
+      }
+      shapeFormulaHintEl.textContent = selectedShapeLattice() === 'cylinder'
+        ? 'Defaults to a solid cylinder for the selected radius: (y*y)+(z*z) < r². You can edit the formula.'
+        : 'Defaults to a solid sphere for the selected radius. You can edit the formula.';
+    }
+
+    // Domain Examples helpers (kept for later; UI currently hidden):
     function renderDomainExampleOptions() {
+      if (!domainExampleEl) {
+        return;
+      }
       editorStateApi.DOMAIN_EXAMPLES.forEach(function (example) {
         var option = document.createElement('option');
         option.value = example.id;
@@ -788,7 +851,7 @@ style.textContent =
     }
 
     function markDomainExampleCustom() {
-      if (domainExampleEl.value) {
+      if (domainExampleEl && domainExampleEl.value) {
         domainExampleEl.value = '';
       }
     }
@@ -809,12 +872,45 @@ style.textContent =
       return editorStateApi.listSpeciesNames(editorState).slice(0, 2);
     }
 
+    function isUniformDistribution() {
+      return editorStateApi.isUniformDistribution(editorState);
+    }
+
     function diffusionSpeciesNames() {
+      if (isUniformDistribution()) {
+        return editorState.moleculesPerParticle > 0
+          ? editorStateApi.listSpeciesNames(editorState)
+          : [];
+      }
       return editorStateApi.listSpecies(editorState).filter(function (species) {
         return species.initialCount > 0;
       }).map(function (species) {
         return species.name;
       });
+    }
+
+    function renderDistributionOptions() {
+      distributionTypeEl.innerHTML = '';
+      editorStateApi.DISTRIBUTION_TYPES.forEach(function (type) {
+        var option = document.createElement('option');
+        option.value = type;
+        option.textContent = type === editorStateApi.IC_TYPE_SCATTER
+          ? 'Scatter'
+          : type;
+        distributionTypeEl.appendChild(option);
+      });
+    }
+
+    function syncDistributionUi() {
+      var uniform = isUniformDistribution();
+      distributionTypeEl.value = editorState.distributionType || editorStateApi.IC_TYPE_SCATTER;
+      moleculesPerParticleEl.value = String(
+        editorState.moleculesPerParticle == null ? 1 : editorState.moleculesPerParticle
+      );
+      moleculesPerParticleWrapEl.style.display = uniform ? '' : 'none';
+      if (speciesInitialCountFieldEl) {
+        speciesInitialCountFieldEl.style.display = uniform ? 'none' : '';
+      }
     }
 
     function figureKeyForSelection(selected) {
@@ -930,12 +1026,19 @@ style.textContent =
         shapeLabel.textContent = compartmentNameForSpecies(item);
         summary.appendChild(document.createTextNode(' \u00b7 '));
         summary.appendChild(shapeLabel);
-        if (item.initialCount > 0) {
+        if (!isUniformDistribution() && item.initialCount > 0) {
           var initial = document.createElement('span');
           initial.className = 'sm-species-initial-count';
           initial.textContent = item.initialCount + ' molecules';
           summary.appendChild(document.createTextNode(' '));
           summary.appendChild(initial);
+        } else if (isUniformDistribution() && editorState.moleculesPerParticle > 0) {
+          var uniformCount = document.createElement('span');
+          uniformCount.className = 'sm-species-initial-count';
+          uniformCount.textContent =
+            editorState.moleculesPerParticle + ' per particle';
+          summary.appendChild(document.createTextNode(' '));
+          summary.appendChild(uniformCount);
         }
 
         var edit = document.createElement('button');
@@ -1047,8 +1150,6 @@ style.textContent =
         remove.textContent = '\u00d7';
         remove.title = 'Remove ' + compartment.name;
         remove.setAttribute('data-remove-shape', compartment.id);
-        remove.disabled = compartments.length <= 1;
-
         row.appendChild(summary);
         row.appendChild(edit);
         row.appendChild(remove);
@@ -1056,48 +1157,21 @@ style.textContent =
       });
     }
 
-    function renderFormulaExampleOptions(selectedId) {
-      shapeFormulaExampleEl.innerHTML = '';
-      editorStateApi.FORMULA_EXAMPLES.forEach(function (example) {
-        var option = document.createElement('option');
-        option.value = example.id;
-        option.textContent = example.label;
-        option.selected = example.id === selectedId;
-        shapeFormulaExampleEl.appendChild(option);
-      });
-    }
+    // Formula example dropdown helpers (kept for later):
+    // function renderFormulaExampleOptions(selectedId) { ... }
+    // function applyFormulaExample() { ... }
+    // function syncFormulaExampleFromText() { ... }
 
-    function applyFormulaExample() {
-      var exampleId = shapeFormulaExampleEl.value;
-      if (exampleId === 'custom') {
-        shapeFormulaTouched = true;
+    function syncShapeFormulaFromRadius() {
+      if (shapeFormulaTouched) {
         return;
       }
       var radius = Number(shapeRadiusEl.value);
       if (!Number.isFinite(radius) || radius <= 0) {
         return;
       }
-      shapeFormulaTouched = false;
-      shapeFormulaEl.value = editorStateApi.shapeFormulaForExample(exampleId, radius);
-    }
-
-    function syncShapeFormulaFromRadius() {
-      if (shapeFormulaTouched || shapeFormulaExampleEl.value === 'custom') {
-        return;
-      }
-      applyFormulaExample();
-    }
-
-    function syncFormulaExampleFromText() {
-      var radius = Number(shapeRadiusEl.value);
-      var match = editorStateApi.matchShapeFormulaExample(shapeFormulaEl.value, radius);
-      if (match === 'custom') {
-        shapeFormulaExampleEl.selectedIndex = -1;
-        shapeFormulaTouched = true;
-        return;
-      }
-      shapeFormulaExampleEl.value = match;
-      shapeFormulaTouched = false;
+      shapeFormulaEl.value = defaultFormulaForSelectedLattice(radius);
+      syncFormulaHint();
     }
 
     function isInlineArrangement() {
@@ -1105,10 +1179,27 @@ style.textContent =
     }
 
     function syncShapeLatticeFields() {
-      var cylinderPiece = isInlineArrangement() && shapeLatticeEl.value === 'cylinder';
-      shapeLengthWrapEl.style.display = cylinderPiece ? '' : 'none';
-      shapeFormulaWrapEl.style.display = cylinderPiece ? 'none' : '';
-      shapeFormulaEl.required = !cylinderPiece;
+      var isCylinder = selectedShapeLattice() === 'cylinder';
+      shapeRadiusWrapEl.style.display = isCylinder ? 'none' : '';
+      shapeLengthWrapEl.style.display = isCylinder ? '' : 'none';
+      shapeRadiusEl.required = !isCylinder;
+      shapeLengthEl.required = isCylinder;
+      if (isCylinder) {
+        // Cylinder lattice still needs a radial size for formula/domain build;
+        // keep a stable default while the length field is shown instead.
+        if (!Number(shapeRadiusEl.value) || Number(shapeRadiusEl.value) <= 0) {
+          shapeRadiusEl.value = '1';
+        }
+        if (!Number(shapeLengthEl.value) || Number(shapeLengthEl.value) <= 0) {
+          shapeLengthEl.value = '2';
+        }
+      }
+      shapeFormulaWrapEl.style.display = '';
+      shapeFormulaEl.required = true;
+      syncFormulaHint();
+      if (!shapeFormulaTouched) {
+        syncShapeFormulaFromRadius();
+      }
     }
 
     function openShapeForm() {
@@ -1119,9 +1210,7 @@ style.textContent =
       shapeLatticeEl.value = isInlineArrangement() ? 'sphere' : getSelectedShape();
       shapeLengthEl.value = '2';
       shapeNameEl.value = editorStateApi.suggestCompartmentName(editorState);
-      renderShapeRadiusOptions(editorStateApi.suggestCompartmentRadius(editorState));
-      renderFormulaExampleOptions('solid');
-      syncShapeFormulaFromRadius();
+      setShapeRadiusValue(editorStateApi.suggestCompartmentRadius(editorState));
       syncShapeLatticeFields();
       shapeErrorEl.textContent = '';
       shapeFormEl.style.display = '';
@@ -1142,13 +1231,13 @@ style.textContent =
         : getSelectedShape();
       shapeLengthEl.value = String(compartment.length || 2);
       shapeNameEl.value = compartment.name;
-      renderShapeRadiusOptions(compartment.radius);
+      setShapeRadiusValue(compartment.radius);
       var radius = Number(compartment.radius) || 1;
-      var defaultFormula = editorStateApi.sphereFormula(radius);
+      var defaultFormula = defaultFormulaForSelectedLattice(radius);
       shapeFormulaEl.value = compartment.formula || defaultFormula;
-      var exampleMatch = editorStateApi.matchShapeFormulaExample(shapeFormulaEl.value, radius);
-      renderFormulaExampleOptions(exampleMatch === 'custom' ? '' : exampleMatch);
-      shapeFormulaTouched = exampleMatch === 'custom';
+      shapeFormulaTouched = Boolean(
+        compartment.formula && compartment.formula !== defaultFormula
+      );
       syncShapeLatticeFields();
       shapeErrorEl.textContent = '';
       shapeFormEl.style.display = '';
@@ -1164,11 +1253,17 @@ style.textContent =
     }
 
     function openSpeciesForm() {
+      var compartments = editorStateApi.listCompartments(editorState);
+      if (compartments.length === 0) {
+        speciesErrorEl.textContent = 'Add a shape before adding species.';
+        speciesFormEl.style.display = '';
+        return;
+      }
       editingSpeciesId = null;
       speciesFormTitleEl.textContent = 'New species';
       speciesSubmitBtn.textContent = 'Save Species';
       speciesNameEl.value = editorStateApi.suggestSpeciesName(editorState);
-      fillSpeciesShapeOptions(editorStateApi.listCompartments(editorState)[0].id);
+      fillSpeciesShapeOptions(compartments[0].id);
       speciesInitialCountEl.value = '0';
       speciesErrorEl.textContent = '';
       speciesFormEl.style.display = '';
@@ -1386,19 +1481,24 @@ style.textContent =
       renderShapeList();
       renderSpeciesList();
       renderSpeciesOptions();
+      syncDistributionUi();
+      var hasShapes = editorStateApi.listCompartments(editorState).length > 0;
+      addSpeciesBtn.disabled = !hasShapes;
       addReactionBtn.disabled = editorStateApi.listSpecies(editorState).length === 0;
     }
 
     function syncReactionUi() {
       renderReactionList();
+      syncDistributionUi();
 
       var hasReactions = editorState.reactionOrder.length > 0;
       var diffusionSelected = speciesEl.value === DIFFUSION_SIM || speciesEl.value === '';
       var diffusionReady = diffusionSpeciesNames().length > 0;
       runBtnEl.disabled = diffusionSelected ? !diffusionReady : !hasReactions;
       if (diffusionSelected && !diffusionReady) {
-        runStatusEl.textContent =
-          'Add a species, assign it to a shape, and set an initial particle count to run Diffusion.';
+        runStatusEl.textContent = isUniformDistribution()
+          ? 'Add a species and set molecules per particle to run Diffusion.'
+          : 'Add a species, assign it to a shape, and set an initial particle count to run Diffusion.';
       } else if (!diffusionSelected && !hasReactions) {
         runStatusEl.textContent = 'Add a reaction to run a species simulation, or choose Diffusion.';
       } else if (
@@ -1415,29 +1515,42 @@ style.textContent =
     function draw() {
       var shape = getSelectedShape();
       var densityLevel = getDensityLevel();
+      var hasShapes = editorStateApi.listCompartments(editorState).length > 0;
 
       densityPanelEl.style.display = shape === 'cylinder' ? 'none' : '';
       if (arrangementEl && arrangementEl.value !== (editorState.arrangement || 'nested')) {
         arrangementEl.value = editorState.arrangement === 'inline' ? 'inline' : 'nested';
       }
       if (latticeStatusEl) {
-        latticeStatusEl.textContent = editorState.arrangement === 'inline'
-          ? 'End to end: each shape is filled on its own and placed along X beside the previous one. ' +
-            'A half-sphere added first becomes the left cap and one added last becomes the right cap. ' +
-            'Shapes overlap by one particle spacing. Use the same radius for the caps and the cylinder.'
-          : (shape === 'cylinder'
-            ? 'Cylinder lattice. Add or edit a shape to switch back to Sphere.'
-            : 'Sphere lattice. Name concentric regions (for example Cytoplasm outside and Nucleus inside). ' +
-              'The largest radius is filled as the outer domain; smaller radii re-tag nested regions. ' +
-              'Add or edit a shape to switch the lattice to Cylinder.');
+        latticeStatusEl.textContent = !hasShapes
+          ? 'No shapes yet. Click Add Shape to create a sphere or cylinder region.'
+          : editorState.arrangement === 'inline'
+            ? 'End to end: each shape is filled on its own and placed along X beside the previous one. ' +
+              'A half-sphere added first becomes the left cap and one added last becomes the right cap. ' +
+              'Shapes overlap by one particle spacing. Use the same radius for the caps and the cylinder.'
+            : (shape === 'cylinder'
+              ? 'Cylinder lattice.'
+              : 'Sphere lattice. Name concentric regions (for example Cytoplasm outside and Nucleus inside). ' +
+                'The largest radius is filled as the outer domain; smaller radii re-tag nested regions. ');
       }
       if (String(editorState.endSim) !== endSimEl.value) {
         endSimEl.value = String(editorState.endSim);
+        syncProfileTimeDefault();
+      }
+
+      syncSpeciesUi();
+      syncReactionUi();
+      if (!hasShapes) {
+        structuredModel = null;
+        if (typeof Plotly !== 'undefined' && Plotly.purge) {
+          Plotly.purge(domainPlotEl);
+        }
+        domainPlotEl.innerHTML = '';
+        metaEl.textContent = 'Add a shape to preview the domain.';
+        return;
       }
 
       refreshStructuredModel();
-      syncSpeciesUi();
-      syncReactionUi();
       scheduleDomainPreview(structuredModel.domain, densityLevel);
     }
 
@@ -1450,6 +1563,7 @@ style.textContent =
       try {
         editorStateApi.setEndSim(editorState, endSimEl.value);
         endSimEl.value = String(editorState.endSim);
+        syncProfileTimeDefault();
         markUnsaved();
         draw();
       } catch (err) {
@@ -1459,11 +1573,10 @@ style.textContent =
     });
 
     shapeLatticeEl.addEventListener('change', function () {
-      if (isInlineArrangement()) {
-        syncShapeLatticeFields();
-        return;
+      if (!isInlineArrangement()) {
+        applyDomainLattice(shapeLatticeEl.value);
       }
-      applyDomainLattice(shapeLatticeEl.value);
+      syncShapeLatticeFields();
     });
 
     arrangementEl.addEventListener('change', function () {
@@ -1476,23 +1589,25 @@ style.textContent =
       draw();
     });
 
-    domainExampleEl.addEventListener('change', function () {
-      if (!domainExampleEl.value) {
-        return;
-      }
-      try {
-        closeShapeForm();
-        editorStateApi.applyDomainExample(editorState, domainExampleEl.value);
-        cachedFigures = null;
-        clearSpatialProfileFigure();
-        markUnsaved();
-        draw();
-      } catch (err) {
-        domainExampleEl.value = '';
-        shapeErrorEl.textContent = err.message;
-        shapeFormEl.style.display = '';
-      }
-    });
+    if (domainExampleEl) {
+      domainExampleEl.addEventListener('change', function () {
+        if (!domainExampleEl.value) {
+          return;
+        }
+        try {
+          closeShapeForm();
+          editorStateApi.applyDomainExample(editorState, domainExampleEl.value);
+          cachedFigures = null;
+          clearSpatialProfileFigure();
+          markUnsaved();
+          draw();
+        } catch (err) {
+          domainExampleEl.value = '';
+          shapeErrorEl.textContent = err.message;
+          shapeFormEl.style.display = '';
+        }
+      });
+    }
 
     [modelNameEl, modelFolderEl].forEach(function (input) {
       input.addEventListener('input', markUnsaved);
@@ -1502,6 +1617,9 @@ style.textContent =
       saveBtnEl.disabled = true;
       saveBtnEl.textContent = 'Saving...';
       try {
+        if (editorStateApi.listCompartments(editorState).length === 0) {
+          throw new Error('Add a shape before saving the model.');
+        }
         await saveStructuredModel(refreshStructuredModel());
       } catch (err) {
         saveStatusEl.textContent = 'Save failed: ' + err.message;
@@ -1516,8 +1634,14 @@ style.textContent =
     addShapeBtn.addEventListener('click', openShapeForm);
     cancelShapeEl.addEventListener('click', closeShapeForm);
     shapeRadiusEl.addEventListener('change', syncShapeFormulaFromRadius);
-    shapeFormulaExampleEl.addEventListener('change', applyFormulaExample);
-    shapeFormulaEl.addEventListener('input', syncFormulaExampleFromText);
+    shapeRadiusEl.addEventListener('input', syncShapeFormulaFromRadius);
+    // Formula example dropdown is currently hidden:
+    // if (shapeFormulaExampleEl) {
+    //   shapeFormulaExampleEl.addEventListener('change', applyFormulaExample);
+    // }
+    shapeFormulaEl.addEventListener('input', function () {
+      shapeFormulaTouched = true;
+    });
 
     shapeListEl.addEventListener('click', function (event) {
       var editId = event.target.getAttribute('data-edit-shape');
@@ -1552,10 +1676,8 @@ style.textContent =
         var shapePayload = {
           name: shapeNameEl.value,
           radius: shapeRadiusEl.value,
-          formula: isInlineArrangement() && shapeLatticeEl.value === 'cylinder'
-            ? editorStateApi.sphereFormula(Number(shapeRadiusEl.value) || 1)
-            : shapeFormulaEl.value,
-          lattice: isInlineArrangement() ? shapeLatticeEl.value : 'sphere',
+          formula: shapeFormulaEl.value,
+          lattice: isInlineArrangement() ? shapeLatticeEl.value : selectedShapeLattice(),
           length: shapeLengthEl.value
         };
         if (editingShapeId !== null) {
@@ -1693,6 +1815,52 @@ style.textContent =
       showSelectedSpeciesFigure();
     });
 
+    distributionTypeEl.addEventListener('change', function () {
+      try {
+        editorStateApi.setDistributionType(editorState, distributionTypeEl.value);
+        syncDistributionUi();
+        cachedFigures = null;
+        markUnsaved();
+        syncReactionUi();
+      } catch (err) {
+        syncDistributionUi();
+        runStatusEl.textContent = err.message;
+      }
+    });
+
+    moleculesPerParticleEl.addEventListener('change', function () {
+      try {
+        editorStateApi.setMoleculesPerParticle(editorState, moleculesPerParticleEl.value);
+        moleculesPerParticleEl.value = String(editorState.moleculesPerParticle);
+        cachedFigures = null;
+        markUnsaved();
+        syncSpeciesUi();
+        syncReactionUi();
+      } catch (err) {
+        moleculesPerParticleEl.value = String(editorState.moleculesPerParticle);
+        runStatusEl.textContent = err.message;
+      }
+    });
+
+    function onProfileTimeEdited() {
+      profileTimeEl.dataset.userSet = '1';
+      var value = Number(profileTimeEl.value);
+      if (!Number.isFinite(value) || value < 0) {
+        syncProfileTimeDefault(true);
+      }
+      if (showSpatialProfileForRun) {
+        renderSpatialProfileFromCache();
+      }
+    }
+
+    profileTimeEl.addEventListener('change', onProfileTimeEdited);
+    profileTimeEl.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        onProfileTimeEdited();
+      }
+    });
+
     // slider value -> density level
     function getDensityLevel() {
 
@@ -1716,9 +1884,11 @@ style.textContent =
       if (nextShape === 'cylinder' && Number(editorState.endSim) === 20) {
         editorStateApi.setEndSim(editorState, 100);
         endSimEl.value = '100';
+        syncProfileTimeDefault(true);
       } else if (nextShape === 'sphere' && Number(editorState.endSim) === 100) {
         editorStateApi.setEndSim(editorState, 20);
         endSimEl.value = '20';
+        syncProfileTimeDefault(true);
       }
       editorStateApi.setShape(editorState, nextShape);
       cachedFigures = null;
@@ -1865,7 +2035,7 @@ style.textContent =
       if (!resizeBound) {
         resizeBound = true;
         window.addEventListener('resize', function () {
-          [domainPlotEl, plotEl, timeseriesPlotEl, spatialProfilePlotEl, spatialProfileMidPlotEl].forEach(function (element) {
+          [domainPlotEl, plotEl, timeseriesPlotEl, spatialProfilePlotEl].forEach(function (element) {
             if (element && element.classList && element.classList.contains('js-plotly-plot')) {
               Plotly.Plots.resize(element);
             }
@@ -2279,34 +2449,138 @@ style.textContent =
       ensureResizeListener();
     }
 
-    function clearOneSpatialProfile(headingEl, plotEl) {
-      headingEl.classList.remove('is-visible');
-      plotEl.style.display = 'none';
-      if (typeof Plotly !== 'undefined' && Plotly.purge) {
-        Plotly.purge(plotEl);
+    function formatProfileTimeLabel(value) {
+      var number = Number(value);
+      if (!Number.isFinite(number)) {
+        return value;
       }
-      plotEl.innerHTML = '';
+      if (Math.abs(number - Math.round(number)) < 1e-9) {
+        return String(Math.round(number));
+      }
+      return String(Math.round(number * 1e6) / 1e6);
+    }
+
+    function defaultProfileTime() {
+      var end = Number(editorState && editorState.endSim);
+      if (!Number.isFinite(end) || end <= 0) {
+        return 0;
+      }
+      return end / 2;
+    }
+
+    function syncProfileTimeDefault(force) {
+      if (!profileTimeEl) {
+        return;
+      }
+      if (!force && profileTimeEl.dataset.userSet === '1') {
+        return;
+      }
+      profileTimeEl.value = String(defaultProfileTime());
+      delete profileTimeEl.dataset.userSet;
+    }
+
+    function getRequestedProfileTime() {
+      var value = Number(profileTimeEl && profileTimeEl.value);
+      if (!Number.isFinite(value) || value < 0) {
+        return defaultProfileTime();
+      }
+      return value;
+    }
+
+    function closestProfileTimeIndex(times, timeValue) {
+      if (!times || !times.length) {
+        return 0;
+      }
+      var target = Number(timeValue);
+      if (!Number.isFinite(target)) {
+        target = Number(times[times.length - 1]) / 2;
+      }
+      var bestIndex = 0;
+      var bestDistance = Infinity;
+      for (var i = 0; i < times.length; i += 1) {
+        var distance = Math.abs(Number(times[i]) - target);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = i;
+        }
+      }
+      return bestIndex;
+    }
+
+    function buildSpatialProfileFigure(series, timeValue) {
+      if (!series || !Array.isArray(series.series) || !series.series.length) {
+        return null;
+      }
+      var times = Array.isArray(series.times) ? series.times : [];
+      var timeIndex = closestProfileTimeIndex(times, timeValue);
+      var snapshot = times.length
+        ? formatProfileTimeLabel(times[timeIndex])
+        : formatProfileTimeLabel(timeValue);
+      var data = series.series.map(function (entry) {
+        var frames = entry.frames || [];
+        var index = Math.min(timeIndex, Math.max(frames.length - 1, 0));
+        return {
+          type: 'scatter',
+          mode: 'lines',
+          name: entry.name,
+          x: series.bin_centers || [],
+          y: frames[index] || []
+        };
+      }).filter(function (trace) {
+        return Array.isArray(trace.y) && trace.y.length > 0;
+      });
+      if (!data.length) {
+        return null;
+      }
+      return {
+        data: data,
+        layout: {
+          title: 'Molecule Population Along x-axis at t = ' + snapshot,
+          xaxis: { title: 'Position (' + (series.axis_label || 'X') + ')' },
+          yaxis: { title: series.y_label || 'Molecules' },
+          autosize: true,
+          legend: {
+            orientation: 'h',
+            yanchor: 'bottom',
+            y: 1.02,
+            xanchor: 'right',
+            x: 1
+          }
+        },
+        config: { responsive: true, displayModeBar: true }
+      };
     }
 
     function clearSpatialProfileFigure() {
-      clearOneSpatialProfile(spatialProfileHeadingEl, spatialProfilePlotEl);
-      clearOneSpatialProfile(spatialProfileMidHeadingEl, spatialProfileMidPlotEl);
+      showSpatialProfileForRun = false;
+      cachedSpatialProfileSeries = null;
+      spatialProfileHeadingEl.classList.remove('is-visible');
+      spatialProfilePlotEl.style.display = 'none';
+      if (typeof Plotly !== 'undefined' && Plotly.purge) {
+        Plotly.purge(spatialProfilePlotEl);
+      }
+      spatialProfilePlotEl.innerHTML = '';
     }
 
-    function paintSpatialProfilePlot(figure, headingEl, plotEl, fallbackTitle) {
+    function paintSpatialProfilePlot(figure, fallbackTitle) {
       if (!figure || !figure.data || !figure.layout || !figure.data.length) {
-        clearOneSpatialProfile(headingEl, plotEl);
+        spatialProfileHeadingEl.classList.remove('is-visible');
+        spatialProfilePlotEl.style.display = 'none';
+        if (typeof Plotly !== 'undefined' && Plotly.purge) {
+          Plotly.purge(spatialProfilePlotEl);
+        }
+        spatialProfilePlotEl.innerHTML = '';
         return false;
       }
       var profileTitle = figure.layout && figure.layout.title;
       if (profileTitle && typeof profileTitle === 'object') {
         profileTitle = profileTitle.text;
       }
-      headingEl.textContent = profileTitle || fallbackTitle;
-      headingEl.classList.add('is-visible');
-      plotEl.style.display = 'block';
-      Plotly.purge(plotEl);
-      plotEl.innerHTML = '';
+      spatialProfileHeadingEl.textContent = profileTitle || fallbackTitle;
+      spatialProfileHeadingEl.classList.add('is-visible');
+      spatialProfilePlotEl.style.display = 'block';
+      Plotly.purge(spatialProfilePlotEl);
+      spatialProfilePlotEl.innerHTML = '';
       var layout = tunePlotlyLayout(figure.layout);
       layout.title = null;
       layout.margin = layout.margin || {};
@@ -2322,41 +2596,70 @@ style.textContent =
           figure.config || {}
         )
       };
-      Plotly.newPlot(plotEl, fig).then(function (gd) {
+      Plotly.newPlot(spatialProfilePlotEl, fig).then(function (gd) {
         Plotly.Plots.resize(gd);
       });
       return true;
     }
 
-    function renderSpatialProfileFigure(figure, mode, midFigure) {
-      var alongX = mode === 'x';
-      if (!alongX && getSelectedShape() !== 'cylinder') {
+    function renderSpatialProfileFromCache() {
+      if (!showSpatialProfileForRun || !cachedSpatialProfileSeries) {
+        return false;
+      }
+      var figure = buildSpatialProfileFigure(
+        cachedSpatialProfileSeries,
+        getRequestedProfileTime()
+      );
+      var painted = paintSpatialProfilePlot(
+        figure,
+        'Molecule Population Along x-axis'
+      );
+      if (painted) {
+        ensureResizeListener();
+      }
+      return painted;
+    }
+
+    function renderSpatialProfileFigure(series, mode) {
+      var alongX = mode === 'x' || getSelectedShape() === 'cylinder';
+      if (!alongX || !series) {
         clearSpatialProfileFigure();
         return;
       }
-      if (alongX) {
-        paintSpatialProfilePlot(
-          figure,
-          spatialProfileHeadingEl,
-          spatialProfilePlotEl,
-          'Molecule Population Along x-axis at Time = 0'
-        );
-        paintSpatialProfilePlot(
-          midFigure,
-          spatialProfileMidHeadingEl,
-          spatialProfileMidPlotEl,
-          'Molecule Population Along x-axis (Summarized)'
-        );
-      } else {
-        clearOneSpatialProfile(spatialProfileMidHeadingEl, spatialProfileMidPlotEl);
-        paintSpatialProfilePlot(
-          figure,
-          spatialProfileHeadingEl,
-          spatialProfilePlotEl,
-          'Population Along Cylinder'
-        );
+      cachedSpatialProfileSeries = series;
+      showSpatialProfileForRun = true;
+      if (!renderSpatialProfileFromCache()) {
+        clearSpatialProfileFigure();
       }
-      ensureResizeListener();
+    }
+
+    function fixAnimationControls(layout) {
+      // SpatialPy/GillesPy3D Play uses redraw:false; slider steps use redraw:true.
+      // scatter3d marker colors do not update without a redraw, so Play looks stuck
+      // while dragging still works. Also restart from the first frame so Play works
+      // when the slider is already at the end.
+      if (!layout || !Array.isArray(layout.updatemenus)) {
+        return layout;
+      }
+      layout.updatemenus = layout.updatemenus.map(function (menu) {
+        if (!menu || !Array.isArray(menu.buttons)) {
+          return menu;
+        }
+        var buttons = menu.buttons.map(function (button) {
+          if (!button || button.method !== 'animate' || button.label !== 'Play') {
+            return button;
+          }
+          var args = Array.isArray(button.args) ? button.args.slice() : [null, {}];
+          var options = Object.assign({}, args[1] || {});
+          options.frame = Object.assign({}, options.frame || {}, { redraw: true });
+          options.fromcurrent = false;
+          args[0] = null;
+          args[1] = options;
+          return Object.assign({}, button, { args: args });
+        });
+        return Object.assign({}, menu, { buttons: buttons });
+      });
+      return layout;
     }
 
     function tunePlotlyLayout(layout) {
@@ -2409,7 +2712,7 @@ style.textContent =
           aspectmode: L.scene.aspectmode || 'data'
         });
       }
-      return L;
+      return fixAnimationControls(L);
     }
 
     function getBasePath() {
@@ -2517,6 +2820,10 @@ style.textContent =
     }
 
     async function runSimulation() {
+      if (editorStateApi.listCompartments(editorState).length === 0) {
+        runStatusEl.textContent = 'Add a shape before running a simulation.';
+        return;
+      }
       var diffusionRun = !speciesEl.value || speciesEl.value === DIFFUSION_SIM;
       if (diffusionRun && diffusionSpeciesNames().length === 0) {
         runStatusEl.textContent =
@@ -2586,15 +2893,11 @@ style.textContent =
         if (diffusionRun) {
           timeseriesHeadingEl.classList.remove('is-visible');
           timeseriesPlotEl.style.display = 'none';
-          renderSpatialProfileFigure(
-            preview.spatial_profile_figure,
-            'x',
-            preview.spatial_profile_mid_figure
-          );
+          renderSpatialProfileFigure(preview.spatial_profile_series, 'x');
         } else {
           renderTimeseriesFigure(preview.timeseries_figure);
           if (getSelectedShape() === 'cylinder') {
-            renderSpatialProfileFigure(preview.spatial_profile_figure);
+            renderSpatialProfileFigure(preview.spatial_profile_series, 'cylinder');
           } else {
             clearSpatialProfileFigure();
           }
@@ -2658,8 +2961,12 @@ style.textContent =
     convertNotebookBtnEl.addEventListener('click', convertToNotebook);
 
     editorState = editorStateApi.createEditorState({ density: getDensityLevel() });
+    endSimEl.value = String(editorState.endSim);
+    syncProfileTimeDefault(true);
+    renderDistributionOptions();
     renderReactionTypeOptions();
     renderDomainExampleOptions();
+    syncDistributionUi();
     draw();
   }
 
